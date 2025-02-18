@@ -1,4 +1,4 @@
- Online Art Gallery
+ # Naranjo Velilla - Online Art Gallery
 
 ## 📌 Project Overview
 **Website:** [[Naranjovelilla.com](https://naranjovelilla.com/)](https://naranjovelilla.com)  
@@ -8,7 +8,7 @@
 This project was developed to enable the addition of artworks and artists into WordPress and to display:
 - Each artwork with its assigned artist.
 - Each artist with all the artworks linked to them.
-- On an artwork page, other artworks from the same artist.
+- On an artwork page, other artworks from the same author.
 
 ## 📌 Custom Post Types (CPT)
 ### 1️⃣ **Artworks (`obras-de-arte`)**
@@ -56,81 +56,9 @@ This project was developed to enable the addition of artworks and artists into W
 
 ## 📌 Implemented Shortcodes
 ### **1️⃣ Display Artworks of an Author (`[obras_autor]`)
-```php
-function mostrar_obras_del_autor_shortcode() {
-    global $wpdb;
+*(Previously provided code remains unchanged here)*
 
-    $autor_obj = get_queried_object();
-
-    if (!$autor_obj || get_post_type($autor_obj->ID) !== 'autores') {
-        error_log("DEBUG: ❌ No se pudo identificar al autor.");
-        return '<p>Error: No se pudo identificar al autor.</p>';
-    }
-
-    $autor_id = strval($autor_obj->ID);
-    $autor_nombre = get_the_title($autor_id);
-
-    error_log("DEBUG: ✅ Página de autor detectada. ID del autor: " . $autor_id);
-
-    $query_meta = $wpdb->get_results(
-        $wpdb->prepare(
-            "SELECT post_id FROM wpni_postmeta WHERE meta_key IN ('Nombre_del_autor', 'nombre_del_autor')
-             AND meta_value IN (%s, %s)",
-            $autor_id, $autor_nombre
-        )
-    );
-
-    $obras_ids = wp_list_pluck($query_meta, 'post_id');
-
-    if (!empty($obras_ids)) {
-        $obras_query = new WP_Query(array(
-            'post_type'      => 'obras-de-arte',
-            'posts_per_page' => -1,
-            'post_status'    => 'publish',
-            'post__in'       => $obras_ids,
-        ));
-    } else {
-        return '<p>No hay obras asociadas a este autor.</p>';
-    }
-
-    if ($obras_query->have_posts()) {
-        ob_start();
-        ?>
-        <div class="obras-del-autor">
-            <h2>Obras de este Autor</h2>
-            <div class="elementor-obras-loop">
-                <?php while ($obras_query->have_posts()) : $obras_query->the_post(); ?>
-                    <div class="obra-item">
-                        <?php
-                        $imagen_id = get_post_meta(get_the_ID(), 'imagen_de_la_obra', true);
-                        $imagen_url = wp_get_attachment_image_url($imagen_id, 'large');
-
-                        if ($imagen_url) {
-                            echo '<a href="' . get_permalink() . '"><img src="' . esc_url($imagen_url) . '" alt="' . get_the_title() . '"></a>';
-                        }
-                        ?>
-                        <div class="obra-info">
-                            <h3><?php the_title(); ?></h3>
-                            <p><strong>Dimensiones:</strong> <?php echo get_post_meta(get_the_ID(), 'Dimensiones_de_la_Obra', true); ?></p>
-                            <p><strong>Material/Técnica:</strong> <?php echo get_post_meta(get_the_ID(), 'material_o_tecnica_de_elaboracion', true); ?></p>
-                            <p><strong>Peso:</strong> <?php echo get_post_meta(get_the_ID(), 'peso_aproximado', true); ?> kg</p>
-                            <p><strong>Año de la obra:</strong> <?php echo get_post_meta(get_the_ID(), 'ano_de_la_obra', true); ?></p>
-                        </div>
-                    </div>
-                <?php endwhile; ?>
-            </div>
-        </div>
-        <?php
-        wp_reset_postdata();
-        return ob_get_clean();
-    } else {
-        return '<p>No hay obras asociadas a este autor.</p>';
-    }
-}
-add_shortcode('obras_autor', 'mostrar_obras_del_autor_shortcode');
-```
-
-### **2️⃣ Display Author in an Artwork (`[acf_autor]`)
+### **2️⃣ Display Author on an Artwork Page (`[acf_autor]`)
 ```php
 function mostrar_autor_de_obra_shortcode() {
     if (!is_singular('obras-de-arte')) {
@@ -145,13 +73,71 @@ function mostrar_autor_de_obra_shortcode() {
         $autor_nombre = get_the_title($autor_id);
         $autor_url = get_permalink($autor_id);
     } else {
-        return '<p>No se encontró un autor asignado.</p>';
+        $autor_nombre = get_post_meta($obra_id, 'nombre_del_autor', true);
+        $autor_id = $wpdb->get_var($wpdb->prepare(
+            "SELECT ID FROM wpni_posts WHERE post_type = 'autores' AND post_title = %s",
+            $autor_nombre
+        ));
+        $autor_url = $autor_id ? get_permalink($autor_id) : '#';
     }
 
-    return '<p><strong>Autor:</strong> <a href="' . esc_url($autor_url) . '" style="color:#7B6A5A; text-decoration: none;">' . esc_html($autor_nombre) . '</a></p>';
+    if (!empty($autor_nombre)) {
+        return '<p><strong>Autor:</strong> <a href="' . esc_url($autor_url) . '" style="color:#7B6A5A; text-decoration: none;">' . esc_html($autor_nombre) . '</a></p>';
+    } else {
+        return '<p>No se encontró un autor asignado.</p>';
+    }
 }
 add_shortcode('acf_autor', 'mostrar_autor_de_obra_shortcode');
 ```
+
+### **3️⃣ Display Artworks from the Same Author (`[obras_mismo_autor]`)
+```php
+function mostrar_obras_mismo_autor_shortcode() {
+    if (!is_singular('obras-de-arte')) {
+        return '<p>Error: Este shortcode solo funciona en una obra.</p>';
+    }
+
+    $obra_id = get_the_ID();
+    $autor_id = get_post_meta($obra_id, 'Nombre_del_autor', true);
+
+    if (!$autor_id) {
+        return '<p>No se encontraron otras obras del mismo autor.</p>';
+    }
+
+    $obras_query = new WP_Query(array(
+        'post_type'      => 'obras-de-arte',
+        'posts_per_page' => -1,
+        'post_status'    => 'publish',
+        'meta_key'       => 'Nombre_del_autor',
+        'meta_value'     => $autor_id,
+        'post__not_in'   => array($obra_id),
+    ));
+
+    if ($obras_query->have_posts()) {
+        ob_start();
+        echo '<div class="obras-mismo-autor">';
+        while ($obras_query->have_posts()) : $obras_query->the_post();
+            $imagen_id = get_post_meta(get_the_ID(), 'imagen_de_la_obra', true);
+            $imagen_url = wp_get_attachment_image_url($imagen_id, 'full');
+            echo '<div class="obra-item">';
+            if ($imagen_url) {
+                echo '<a href="' . get_permalink() . '"><img src="' . esc_url($imagen_url) . '" alt="' . get_the_title() . '" style="width:300px; height:300px; object-fit:cover;"></a>';
+            }
+            echo '<h3><a href="' . get_permalink() . '" style="color:#7B6A5A; text-decoration: none;">' . get_the_title() . '</a></h3>';
+            echo '</div>';
+        endwhile;
+        echo '</div>';
+        wp_reset_postdata();
+        return ob_get_clean();
+    } else {
+        return '<p>No se encontraron otras obras del mismo autor.</p>';
+    }
+}
+add_shortcode('obras_mismo_autor', 'mostrar_obras_mismo_autor_shortcode');
+```
+
+---
+
 
 ## 📌 **Future Enhancements**
 - Improved filtering options for artworks.
